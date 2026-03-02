@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleType {
+  SUPER_ADMIN
+  ADMIN
+  TRAINER
+  VENDOR
+}
+
+enum PricingType {
+  PER_DAY
+  FIXED_PROJECT
+}
+
+enum TrainingStatus {
+  DRAFT
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkingDayStatus {
+  PRESENT
+  CANCELLED
+  HOLIDAY
+}
+
+enum ExpenseType {
+  TRAVEL
+  FOOD
+  ACCOMMODATION
+  OTHER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum InterviewPlatform {
+  GOOGLE_MEET
+  ZOOM
+  MS_TEAMS
+  OTHER
+}
+
+enum NotificationType {
+  TRAINING_START_ALERT
+  INVOICE_DUE
+  PHASE_SPLIT_DETECTED
+  NO_WORKING_DAYS_MARKED
+  TRAINER_UNASSIGNED
+  INTERVIEW_SCHEDULED
+}
+
+model Role {
+  id        String   @id @default(cuid())
+  name      RoleType @unique
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id               String          @id @default(cuid())
+  email            String          @unique
+  passwordHash     String
+  fullName         String
+  phoneMasked      String?
+  roleId           String
+  role             Role            @relation(fields: [roleId], references: [id])
+  isActive         Boolean         @default(true)
+  refreshTokenHash String?
+  trainerProfile   TrainerProfile?
+  vendorProfile    VendorProfile?
+  expensesCreated  Expense[]
+  interviewsSetup  Interview[]     @relation("ScheduledBy")
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  deletedAt        DateTime?
+
+  @@index([roleId])
+  @@index([deletedAt])
+}
+
+model TrainerProfile {
+  id               String       @id @default(cuid())
+  userId           String       @unique
+  user             User         @relation(fields: [userId], references: [id])
+  employeeCode     String?      @unique
+  skills           String[]
+  payoutRatePerDay Decimal?     @db.Decimal(10, 2)
+  trainings        Training[]
+  workingDays      WorkingDay[]
+  invoices         Invoice[]
+  interviews       Interview[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  deletedAt        DateTime?
+
+  @@index([deletedAt])
+}
+
+model Vendor {
+  id          String         @id @default(cuid())
+  name        String
+  gstNumber   String?
+  address     String?
+  profiles    VendorProfile[]
+  trainings   Training[]
+  invoices    Invoice[]
+  interviews  Interview[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model VendorProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  vendorId    String
+  user        User     @relation(fields: [userId], references: [id])
+  vendor      Vendor   @relation(fields: [vendorId], references: [id])
+  designation String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  @@index([vendorId])
+  @@index([deletedAt])
+}
+
+model Training {
+  id                String         @id @default(cuid())
+  title             String
+  vendorId          String
+  trainerId         String?
+  collegeOrCompany  String
+  pricingType       PricingType
+  pricePerDay       Decimal?       @db.Decimal(10, 2)
+  totalProjectPrice Decimal?       @db.Decimal(12, 2)
+  startDate         DateTime
+  endDate           DateTime
+  status            TrainingStatus @default(DRAFT)
+  phases            TrainingPhase[]
+  workingDays       WorkingDay[]
+  expenses          Expense[]
+  invoices          Invoice[]
+  interviews        Interview[]
+  vendor            Vendor         @relation(fields: [vendorId], references: [id])
+  trainer           TrainerProfile? @relation(fields: [trainerId], references: [id])
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  deletedAt         DateTime?
+
+  @@index([vendorId])
+  @@index([trainerId])
+  @@index([status])
+  @@index([startDate, endDate])
+  @@index([deletedAt])
+}
+
+model TrainingPhase {
+  id               String       @id @default(cuid())
+  trainingId       String
+  name             String
+  startDate        DateTime
+  endDate          DateTime
+  plannedDays      Int
+  disruptionReason String?
+  training         Training     @relation(fields: [trainingId], references: [id])
+  workingDays      WorkingDay[]
+  expenses         Expense[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  deletedAt        DateTime?
+
+  @@index([trainingId])
+  @@index([startDate, endDate])
+  @@index([deletedAt])
+}
+
+model WorkingDay {
+  id         String           @id @default(cuid())
+  trainingId String
+  phaseId    String?
+  trainerId  String
+  date       DateTime
+  status     WorkingDayStatus @default(PRESENT)
+  note       String?
+  training   Training         @relation(fields: [trainingId], references: [id])
+  phase      TrainingPhase?   @relation(fields: [phaseId], references: [id])
+  trainer    TrainerProfile   @relation(fields: [trainerId], references: [id])
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  deletedAt  DateTime?
+
+  @@unique([trainingId, trainerId, date])
+  @@index([trainingId, date])
+  @@index([trainerId, date])
+  @@index([phaseId])
+  @@index([deletedAt])
+}
+
+model Expense {
+  id          String      @id @default(cuid())
+  trainingId  String
+  phaseId     String?
+  type        ExpenseType
+  amount      Decimal     @db.Decimal(10, 2)
+  description String?
+  incurredOn  DateTime
+  createdById String
+  training    Training    @relation(fields: [trainingId], references: [id])
+  phase       TrainingPhase? @relation(fields: [phaseId], references: [id])
+  createdBy   User        @relation(fields: [createdById], references: [id])
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  deletedAt   DateTime?
+
+  @@index([trainingId])
+  @@index([phaseId])
+  @@index([type])
+  @@index([incurredOn])
+  @@index([deletedAt])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  invoiceNumber  String        @unique
+  trainingId     String
+  vendorId       String
+  trainerId      String?
+  workedDays     Int           @default(0)
+  baseAmount     Decimal       @db.Decimal(12, 2)
+  expenseAmount  Decimal       @db.Decimal(12, 2)
+  taxPercent     Decimal       @db.Decimal(5, 2)
+  tdsPercent     Decimal       @db.Decimal(5, 2)
+  grossAmount    Decimal       @db.Decimal(12, 2)
+  tdsAmount      Decimal       @db.Decimal(12, 2)
+  netAmount      Decimal       @db.Decimal(12, 2)
+  dueDate        DateTime
+  status         InvoiceStatus @default(DRAFT)
+  pdfUrl         String?
+  training       Training      @relation(fields: [trainingId], references: [id])
+  vendor         Vendor        @relation(fields: [vendorId], references: [id])
+  trainer        TrainerProfile? @relation(fields: [trainerId], references: [id])
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+
+  @@index([trainingId])
+  @@index([vendorId])
+  @@index([trainerId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([deletedAt])
+}
+
+model TaxConfiguration {
+  id           String   @id @default(cuid())
+  taxPercent   Decimal  @db.Decimal(5, 2)
+  tdsPercent   Decimal  @db.Decimal(5, 2)
+  active       Boolean  @default(true)
+  effectiveOn  DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  @@index([active])
+  @@index([effectiveOn])
+  @@index([deletedAt])
+}
+
+model Interview {
+  id            String            @id @default(cuid())
+  trainingId    String
+  vendorId      String
+  trainerId     String
+  scheduledById String
+  platform      InterviewPlatform
+  meetingLink   String
+  scheduledAt   DateTime
+  note          String?
+  training      Training          @relation(fields: [trainingId], references: [id])
+  vendor        Vendor            @relation(fields: [vendorId], references: [id])
+  trainer       TrainerProfile    @relation(fields: [trainerId], references: [id])
+  scheduledBy   User              @relation("ScheduledBy", fields: [scheduledById], references: [id])
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  deletedAt     DateTime?
+
+  @@index([trainingId])
+  @@index([vendorId])
+  @@index([trainerId])
+  @@index([scheduledAt])
+  @@index([deletedAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  meta      Json?
+  readAt    DateTime?
+  user      User             @relation(fields: [userId], references: [id])
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  deletedAt DateTime?
+
+  @@index([userId, readAt])
+  @@index([type])
+  @@index([deletedAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String
+  entityType String
+  entityId   String
+  action     String
+  oldValue   Json?
+  newValue   Json?
+  user       User     @relation(fields: [userId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([entityType, entityId])
+}
